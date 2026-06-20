@@ -1,0 +1,12 @@
+# Compiled AppleScript (build artifact — source is bibsummary.applescript)
+*.scpt
+
+# Local config — may contain API keys. The committed template is
+# bibsummary.conf.example (different extension), so it is NOT ignored.
+*.conf
+
+# Logs / scratch
+*.log
+
+# macOS
+.DS_Store

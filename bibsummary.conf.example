@@ -1,0 +1,42 @@
+# BibSummary configuration
+# ---------------------------------------------------------------------------
+# Copy this file to:   ~/.config/bibsummary/config.conf
+#
+#   mkdir -p ~/.config/bibsummary
+#   cp bibsummary.conf.example ~/.config/bibsummary/config.conf
+#   chmod 600 ~/.config/bibsummary/config.conf      # it holds API keys — keep it private
+#
+# Then edit the values below. This file is sourced by bibsummary.sh as shell,
+# so keep the KEY="value" format (no spaces around =).
+# ---------------------------------------------------------------------------
+
+# Which provider to use:  anthropic | openai | ollama
+PROVIDER="anthropic"
+
+# ---- Models (only the active provider's model is used) ----
+ANTHROPIC_MODEL="claude-opus-4-8"      # or "claude-sonnet-4-6" for faster / cheaper
+OPENAI_MODEL="gpt-4o"                   # set to any chat model your key can access
+OLLAMA_MODEL="llama3.1"                 # pull it first:  ollama pull llama3.1
+
+# ---- Credentials ----
+ANTHROPIC_API_KEY=""                    # from https://console.anthropic.com
+OPENAI_API_KEY=""                       # from https://platform.openai.com
+# Ollama runs locally and needs no key:
+OLLAMA_HOST="http://localhost:11434"
+
+# ---- Behaviour ----
+# Where to write the summary .md:
+#   "alongside"  -> same folder as the PDF (recommended)
+#   /abs/path    -> a fixed folder
+OUTPUT_DIR="alongside"
+
+# Max characters of extracted PDF text sent to the model (controls cost & length).
+MAX_CHARS="50000"
+
+# Max length of the generated summary, in tokens (~0.75 words each).
+# Raise this if summaries come out cut off. Applies to anthropic and ollama;
+# OpenAI uses its model default.
+MAX_OUTPUT_TOKENS="4096"
+
+# The summarization instruction. Edit freely to change style, length, or sections.
+PROMPT="You are summarizing an academic paper for a researcher's reference notes. Write a concise Markdown summary with these sections: **TL;DR** (2-3 sentences), **Key contributions**, **Methods**, **Results**, **Limitations**, and **Why it matters**. Be faithful to the paper and do not invent references or numbers."
