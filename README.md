@@ -4,6 +4,8 @@ Summarize the linked PDF of the selected publication(s) in [BibDesk](https://bib
 
 The AppleScript is a thin wrapper: it grabs the selected entry's cite key, title, and linked PDF, hands them to a shell helper that does the text extraction and LLM call, then links the resulting `.md` back onto the entry.
 
+See [CHANGELOG.md](CHANGELOG.md) for release history.
+
 ## Requirements
 
 - macOS with BibDesk
@@ -62,7 +64,10 @@ The helper and the compiled script go in **two different places** — this matte
 
 1. Select one or more publications in BibDesk (each must have a linked PDF).
 2. Run **BibSummary** from BibDesk's **Scripts menu** (the page-shaped icon). You can assign it a keyboard shortcut there too.
-3. A notification reports progress. Each summary is written next to its PDF as `<citekey>-summary.md` and linked onto the entry, so it shows up in the entry's file list.
+3. A start dialog appears: **Run** uses your default config, **Config…** lets you pick an alternate profile (see [Config profiles](#config-profiles)). **Run** is the default button, so pressing Return just goes.
+4. A notification reports progress. Each summary is written next to its PDF as `<citekey>-summary.md` and linked onto the entry, so it shows up in the entry's file list.
+
+To skip the start dialog entirely and always use the default config, set `property promptForProfile : false` near the top of `bibsummary.applescript` and re-run `./install.sh`.
 
 ## Choosing a provider
 
@@ -76,12 +81,44 @@ Set `PROVIDER` in the config to one of:
 
 For Ollama: install from [ollama.com](https://ollama.com), pull a model (`ollama pull llama3.1`), and make sure it's running. Point `OLLAMA_HOST` at it if it's not on the default `http://localhost:11434`.
 
+## Config profiles
+
+You can keep more than one config and pick between them at run time — handy for, say, a fast/cheap default and a separate profile that sends the whole paper, or one that runs locally on Ollama.
+
+Each profile is just another `*.conf` file in `~/.config/bibsummary/`. Copy your config and edit the bits that differ:
+
+```bash
+cd ~/.config/bibsummary
+cp config.conf config-fullpaper.conf   # e.g. MAX_CHARS=450000, HTTP_TIMEOUT=300
+cp config.conf config-ollama.conf      # PROVIDER="ollama", a local model, no key
+chmod 600 *.conf                        # they hold API keys — keep them private
+```
+
+When you run BibSummary, choose **Config…** in the start dialog and pick the profile from the list. Every `*.conf` in that folder (including the default `config.conf`) shows up automatically; the one you pick is used for that run only via the `BIBSUMMARY_CONF` environment variable. **Run** always uses `config.conf`.
+
+A profile is a complete config, so each one carries its own provider, model, keys, and limits — there's nothing to keep in sync between them.
+
 ## Customizing the output
 
 - **Summary style/length** — edit `PROMPT` in the config. The sections, tone, and length are all driven from there.
-- **How much text is sent** — `MAX_CHARS` (default 50000). Lower it to cut cost; raise it for long papers.
+- **How much text is sent** — `MAX_CHARS` (default 50000). Lower it to cut cost; raise it for long papers (see [Long papers](#long-papers)).
 - **Summary length** — `MAX_OUTPUT_TOKENS` (default 4096). Raise it if summaries come out cut off mid-sentence. Applies to `anthropic` and `ollama`; OpenAI uses its model default.
+- **Network timeout** — `HTTP_TIMEOUT` (seconds). Commented out by default, which uses the built-in defaults (180 for anthropic/openai, 300 for ollama). Raise it if you push `MAX_CHARS` up a lot and requests start timing out.
 - **Where files land** — `OUTPUT_DIR` (`alongside` the PDF, or a fixed folder path).
+
+### Long papers
+
+By default only the first `MAX_CHARS` (50000) characters of extracted text are sent — roughly the first ~12k tokens, so a long paper is summarized from its opening pages only. To summarize the whole thing, raise `MAX_CHARS`. Check how much text a PDF actually has:
+
+```bash
+pdftotext -enc UTF-8 paper.pdf - | wc -m
+```
+
+If that count is well above 50000, the paper is being truncated. A typical full paper is a few hundred thousand characters (~100k tokens) — comfortably within the context window of large cloud models like `claude-opus-4-8`, but **likely too big for small or local models**, which have much smaller context windows and will error or silently truncate. Match `MAX_CHARS` to the model you're using.
+
+You don't have to guess whether truncation happened: every summary's header records how much text was used (e.g. *"sent 50,000 of 402,342 characters — truncated"*), and when a paper is truncated the BibDesk dialog adds a note at the end of the run telling you which entries were affected.
+
+Because raising `MAX_CHARS` increases both cost and request time, a dedicated [config profile](#config-profiles) (e.g. `config-fullpaper.conf` with a high `MAX_CHARS` and a larger `HTTP_TIMEOUT`) is a convenient way to opt in per-run rather than changing your default.
 
 ## How linking and auto-filing work
 
@@ -99,10 +136,28 @@ What happens in different setups:
 
 - **"No PDF text extractor found"** — install poppler (`brew install poppler`) or the Xcode command line tools.
 - **"Extracted no text"** — the PDF is likely a scan with no text layer. OCR it first (e.g. with `ocrmypdf`) and retry.
-- **"Provider returned: …"** — the API rejected the request; the message comes straight from the provider (bad key, unknown model, rate limit, etc.).
+- **"Provider returned: …" / "HTTP 4xx from …"** — the API rejected the request; the message comes straight from the provider (bad key, unknown model, rate limit, prompt too long, etc.). For example, a too-large `MAX_CHARS` on a small-context model surfaces here as a "prompt is too long" error.
+- **"could not reach … network/DNS/TLS failure or timed out"** — the request never completed: no connectivity, wrong `OLLAMA_HOST`, or the model took longer than `HTTP_TIMEOUT`. For big inputs, raise `HTTP_TIMEOUT` (see [Long papers](#long-papers)).
+- **A large paper fails** — the request body is sent over stdin, so there's no command-line size limit; a failure on a big paper is almost always a provider error (prompt too long for the model's context) or a timeout. The two messages above tell you which. Run with debugging on (below) to see the exact HTTP status.
 - **Summary is cut off mid-sentence** — the model hit its output limit. Raise `MAX_OUTPUT_TOKENS` in the config (default 4096). The helper also prints a truncation warning to stderr when this happens.
 - **Nothing happens / wrong tool path** — BibDesk launches scripts with a minimal `PATH`; the helper adds `/opt/homebrew/bin` and `/usr/local/bin`. If your tools live elsewhere, adjust the `export PATH=` line near the top of `bibsummary.sh`.
 - **Long PDFs feel slow** — the run blocks BibDesk's UI until the model responds. That's expected for v1; the notification fires when done.
+
+### Debugging
+
+BibDesk hides the helper's stderr unless the whole run fails, so the quickest way to see what's happening is to turn on the log:
+
+- Set `BIBSUMMARY_DEBUG="1"` in your config (or pass it inline when running from a terminal). The helper then appends progress, request/response sizes, and the HTTP status to a logfile — `/tmp/bibsummary.log` by default, or wherever `BIBSUMMARY_LOG` points.
+
+  ```bash
+  tail -f /tmp/bibsummary.log
+  ```
+
+- To reproduce a failure outside BibDesk, run the helper directly — the real error goes to stderr:
+
+  ```bash
+  BIBSUMMARY_DEBUG=1 bash ~/Library/Application\ Support/BibSummary/bibsummary.sh /path/to/paper.pdf testkey 2>&1 | tail -20
+  ```
 
 ## Privacy
 

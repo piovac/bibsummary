@@ -38,5 +38,16 @@ MAX_CHARS="50000"
 # OpenAI uses its model default.
 MAX_OUTPUT_TOKENS="4096"
 
+# Network timeout for the API request, in seconds. Leave commented to use the
+# built-in defaults (180 for anthropic/openai, 300 for ollama). Raise it if you
+# push MAX_CHARS up a lot and requests start timing out.
+#HTTP_TIMEOUT="180"
+
+# ---- Diagnostics ----
+# Set to 1 to log progress, request/response sizes, and HTTP status to a file.
+# Handy when running from BibDesk, where stderr is hidden unless the run fails.
+#BIBSUMMARY_DEBUG="1"
+#BIBSUMMARY_LOG="/tmp/bibsummary.log"
+
 # The summarization instruction. Edit freely to change style, length, or sections.
 PROMPT="You are summarizing an academic paper for a researcher's reference notes. Write a concise Markdown summary with these sections: **TL;DR** (2-3 sentences), **Key contributions**, **Methods**, **Results**, **Limitations**, and **Why it matters**. Be faithful to the paper and do not invent references or numbers."
